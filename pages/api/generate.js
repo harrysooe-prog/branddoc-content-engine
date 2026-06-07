@@ -1,8 +1,8 @@
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
 
-  const { inputType, content, hints } = req.body
-  if (!content) return res.status(400).json({ error: 'Kein Inhalt übergeben' })
+  const { sourceContent, sourceTitle, inputType, feedback, previousArticle, hinweise } = req.body
+  if (!sourceContent) return res.status(400).json({ error: 'Kein Inhalt übergeben' })
 
   const systemPrompt = `Du bist der brandDOC Content-Agent für Harald Sturm – Markenstratege, Fractional CMO, Inhaber von brandDOC und Sturmerprobt. Du erstellst Blogartikel für branddoc.at, die überzeugen, positionieren und konvertieren.
 
@@ -95,45 +95,22 @@ SEO_DESCRIPTION: [Max. 155 Zeichen]
 SEO_SLUG: [url-freundlich-ohne-sonderzeichen]
 FOCUS_KEYWORD: [ein Hauptkeyword]
 UNSPLASH_QUERY: [2-3 englische Suchbegriffe für passendes Foto]
+PERSPECTIVES: [3 mögliche Harald-Zitate, getrennt durch |||]
+INTERNAL_LINKS: [3 interne Linkvorschläge als "Ankertext|/slug", getrennt durch |||]
 
 Immer auf Deutsch. Länge: 600–900 Wörter.`
 
-  let sourceContent = ''
-  let sourceTitle = ''
-
-  // Fetch URL content server-side
-  if (inputType === 'url') {
-    try {
-      const urlRes = await fetch(content, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; brandDOC-Bot/1.0)' }
-      })
-      const html = await urlRes.text()
-      // Extract text content from HTML
-      sourceContent = html
-        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 8000)
-      // Try to extract title
-      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
-      sourceTitle = titleMatch ? titleMatch[1].trim() : ''
-    } catch (err) {
-      return res.status(400).json({ error: 'URL konnte nicht abgerufen werden: ' + err.message })
-    }
-  } else {
-    sourceContent = content
-  }
-
   let userMessage = ''
 
-  if (inputType === 'revision') {
+  if (feedback && previousArticle) {
     userMessage = `Überarbeite diesen Artikel basierend auf folgendem Feedback.
 
-Feedback: ${hints || 'Verbessere Ton und Stil.'}
+Feedback: ${feedback}
 
-Artikel:
+Bisheriger Artikel:
+${previousArticle}
+
+Quellinhalt:
 ${sourceContent}
 
 Behalte was gut ist, ändere was kritisiert wurde. Bleibe dabei nah am ursprünglichen Quellinhalt.`
@@ -142,7 +119,7 @@ Behalte was gut ist, ändere was kritisiert wurde. Bleibe dabei nah am ursprüng
 
 WICHTIG: Bleibe eng an den Fakten, Zahlen, Zitaten und Argumenten der Quelle. Adaptiere den Inhalt in Haralds Stimme — aber erfinde nichts dazu.
 
-${hints ? `KONTEXT & HINWEISE: ${hints}\n\n` : ''}${sourceTitle ? `Titel/Quelle: ${sourceTitle}\n\n` : ''}Quellinhalt:
+${hinweise ? `KONTEXT & HINWEISE: ${hinweise}\n\n` : ''}${sourceTitle ? `Titel/Quelle: ${sourceTitle}\n\n` : ''}Quellinhalt:
 ${sourceContent}`
   }
 
@@ -178,8 +155,12 @@ ${sourceContent}`
     const seoSlug = seoBlock.match(/SEO_SLUG:\s*(.+)/)?.[1]?.trim() || ''
     const unsplashQuery = seoBlock.match(/UNSPLASH_QUERY:\s*(.+)/)?.[1]?.trim() || 'business professional'
     const focusKeyword = seoBlock.match(/FOCUS_KEYWORD:\s*(.+)/)?.[1]?.trim() || ''
+    const perspectivesRaw = seoBlock.match(/PERSPECTIVES:\s*(.+)/)?.[1]?.trim() || ''
+    const perspectives = perspectivesRaw ? perspectivesRaw.split('|||').map(p => p.trim()) : ['', '', '']
+    const internalLinksRaw = seoBlock.match(/INTERNAL_LINKS:\s*(.+)/)?.[1]?.trim() || ''
+    const internalLinks = internalLinksRaw ? internalLinksRaw.split('|||').map(l => l.trim()) : []
 
-    res.json({ article: articleText, seoTitle, seoDescription, seoSlug, unsplashQuery, focusKeyword })
+    res.json({ article: articleText, seoTitle, seoDescription, seoSlug, unsplashQuery, focusKeyword, perspectives, internalLinks })
 
   } catch (err) {
     res.status(500).json({ error: 'Generierung fehlgeschlagen: ' + err.message })
