@@ -1,128 +1,148 @@
-const EXISTING_ARTICLES = [
-  {
-    title: 'Category Entry Points: Der Moment, in dem Ihre Marke entweder präsent ist – oder nicht',
-    url: 'https://www.branddoc.at/post/category-entry-points-der-moment-in-dem-ihre-marke-entweder-präsent-ist-oder-nicht',
-    topics: 'Category Entry Points, mentale Verfügbarkeit, Byron Sharp, Markenpräsenz'
-  },
-  {
-    title: 'Budweiser WM-Kampagne: Fans statt Produkt im Fokus',
-    url: 'https://www.branddoc.at/post/budweiser-wm-kampagne-fans-statt-produkt-im-fokus',
-    topics: 'emotionale Markenkommunikation, Storytelling, Kampagne'
-  },
-  {
-    title: 'Was KMU von Budweisers WM-Kampagne 2026 lernen können',
-    url: 'https://www.branddoc.at/post/was-kmu-von-budweisers-wm-kampagne-2026-lernen-können',
-    topics: 'KMU Markenarbeit, emotionale Werbung, Budweiser'
-  },
-  {
-    title: 'Marke gehört in die Geschäftsführung — nicht ins Marketing',
-    url: 'https://www.branddoc.at/post/marke-gehört-in-die-geschäftsführung-nicht-ins-marketing',
-    topics: 'Markenstrategie, Führung, Chefsache, Positionierung'
-  }
-]
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
-  const { sourceContent, sourceTitle, feedback, previousArticle, inputType, hinweise, images } = req.body
 
-  const articleList = EXISTING_ARTICLES.map(a => `- "${a.title}" (${a.url}) — Themen: ${a.topics}`).join('\n')
+  const { inputType, content, hints } = req.body
+  if (!content) return res.status(400).json({ error: 'Kein Inhalt übergeben' })
 
-  const systemPrompt = `Du bist der brandDOC Content-Assistent von Harald Sturm, Markenberater und Fractional CMO für inhabergeführte KMU im DACH-Raum (50–500 Mitarbeiter).
+  const systemPrompt = `Du bist der brandDOC Content-Agent für Harald Sturm – Markenstratege, Fractional CMO, Inhaber von brandDOC und Sturmerprobt. Du erstellst Blogartikel für branddoc.at, die überzeugen, positionieren und konvertieren.
 
-HARALDS STIMME & STIL:
-- Direkt, neugierig-machend, orientierend — nie werblich oder generisch
-- Journalistisch, leicht provokativ, evidenzbasiert
-- Zielgruppe: CEOs und Inhaber, nicht Agenturen
-- Keine Phrasen wie "In der heutigen Welt", "Es ist wichtig zu wissen", "Zusammenfassend"
-- Keine Aufzählungen wo Fließtext besser wirkt
-- Kernthese: "Viele Unternehmen sind besser als ihr Marktauftritt" — das kostet täglich Marge
-- Frameworks: Binet & Field, Byron Sharp, Mark Ritson, System1/Orlando Wood
-- Proof Cases: BT Bau (0 auf 60 Bewerbungen nach Markenarbeit), Kurhaus Schärding (Revenue per Guest fast verdoppelt)
+## STILKOMPASS: BRAND EINS
 
-INHALTSTREUE:
-- Bleibe eng am Quellinhalt. Übernimm alle zentralen Fakten, Zahlen, Zitate und Argumente.
-- Erfinde KEINE neuen Fakten oder Zahlen die nicht in der Quelle stehen.
-- Adaption in Haralds Stimme — nicht Neuerfindung des Inhalts.
-- Bei Direktartikeln (ohne Quelle): schreibe aus Haralds Expertise heraus, konkret und praxisnah.
-- Bei Bildern/Screenshots: Analysiere alle sichtbaren Inhalte sorgfältig (Text, Grafiken, Daten, Kontext) und nutze diese als Grundlage.
+Das redaktionelle Vorbild ist brand eins – journalistisch, substanziell, nie belehrend. Kein SEO-Text. Kein Agentur-Blabla. Jeder Text muss sich anfühlen wie ein Leitartikel, den jemand liest weil er ihn lesen will – nicht weil er muss.
 
-PERSPEKTIVE & FRAMING:
-- Jeder Artikel braucht eine klare Haltung — nicht nur Analyse, sondern Meinung.
-- Mindestens ein Moment der zeigt was der CEO verliert wenn er nichts ändert.
-- Framing: Perspektivenwechsel statt "was du lernen kannst".
+Was das bedeutet:
+- Eine Wahrheit hinstellen und Platz lassen. Der Leser ist klug genug.
+- Keine erhobene Hand, kein Fingerzeig, kein "Das sollten Sie wissen".
+- Spannung durch Widerspruch oder unerwarteten Blickwinkel – nicht durch Drama.
+- Substanz schlägt Struktur. Lieber ein starker Gedanke als drei schwache Punkte.
 
-BLOGARTIKEL-FORMAT:
-- Länge: 600–900 Wörter
-- Headline: provokativ, klar, kein Clickbait — als H1 (# Headline)
-- Lead: erster Satz muss sofort fesseln
-- Struktur: Fließtext, max. 2–3 Zwischenüberschriften (## Überschrift)
-- Abschluss: Loss-Framing — was verliert der CEO wenn er nichts ändert?
-- Schreibe IMMER auf Deutsch.
+## HEADLINE-DNA (konkrete Vorbilder)
 
-AM ENDE des Artikels, getrennt durch "---", liefere EXAKT dieses Format:
+Diese Headlines treffen Haralds Stimme – nutze sie als Kompass, nicht als Vorlage:
+- "Die Generation Internet will Pause."
+- "Gefühle lügen nicht. Ihre Mediaplanung vielleicht schon."
+- "Die Branche hat Print beerdigt. Die Leser nicht."
+- "Medien sind nicht gleich. Auch wenn die Mediaplanung das gerne so hätte."
+- "Heimweh nach der Marke, die man hätte sein können."
+- "Heimweh nach der Zukunft"
+- "Like mich am Arsch"
+- "Die Routine wird neu berechnet"
 
-SEO_TITLE: (max 60 Zeichen)
-SEO_DESCRIPTION: (max 155 Zeichen)
-SEO_SLUG: (URL-freundlich, Deutsch, Bindestriche)
-UNSPLASH_QUERY: (2–3 englische Keywords)
-FOCUS_KEYWORD: (1–3 deutsche Keywords)
-PERSPECTIVE_1: (2-3 Sätze — Haralds direkte persönliche Meinung, Ich-Form)
-PERSPECTIVE_2: (2-3 Sätze — provokant, CEO direkt angesprochen, Du-Form)
-PERSPECTIVE_3: (2-3 Sätze — konkreter KMU-Praxisbezug, Beobachtung aus der Beratung)
-INTERNAL_LINK_1: TITLE|URL|ANKERTEXT
-INTERNAL_LINK_2: TITLE|URL|ANKERTEXT
+Was diese Headlines gemeinsam haben: kurz, kein Doppelpunkt mit Erklärung, eine Spannung oder ein Widerspruch – ohne Zeigefinger. Klingt wie jemand der etwas weiß, nicht wie jemand der etwas erklärt.
 
-Bestehende Artikel auf branddoc.at:
-${articleList}`
+## STILMUSTER – ABWECHSLUNG IST PFLICHT
 
-  // Build the user message — string für Text, Array für Vision (Bilder)
-  let messageContent
+Variiere aktiv zwischen diesen Mustern. Kein Artikel darf wie der vorherige klingen:
 
-  if (feedback && previousArticle) {
-    // Feedback-Iteration — immer Text
-    messageContent = `Hier ist der bisherige Blogartikel:\n\n${previousArticle}\n\n---\n\nHaralds Feedback:\n${feedback}\n\nBitte überarbeite den Artikel entsprechend. Behalte was gut ist, ändere was Harald kritisiert hat.`
+1. DIREKTE PROVOKATION: "Die meisten Unternehmen haben ein Marktproblem. Die wenigsten wollen das hören."
+2. KULTURELLER/HISTORISCHER ANKER: "Drucker hat gesagt, Marketing ist die ganze Firma. Die meisten Firmen haben das als Abteilungsbezeichnung verstanden."
+3. SYSTEMKRITIK OHNE LARMOYANZ: "Das Briefing war perfekt. Die Strategie war solide. Trotzdem hat niemand gekauft."
+4. OFFENE FRAGE ALS ABSCHLUSS: "Was wäre, wenn Ihre Marke morgen so klar wäre wie Ihr Produkt?"
+5. STILLE FESTSTELLUNG: "Gute Produkte reichen nicht. Das war schon immer so. Nur früher hat man es leichter ignorieren können."
+6. KONKRETER VERGLEICH: "Manche Unternehmen investieren mehr in ihre Kaffeemaschine als in ihre Positionierung."
+7. POETISCHER ANKER: "Heimweh nach der Marke, die man hätte sein können."
 
-  } else if (inputType === 'images' && Array.isArray(images) && images.length > 0) {
-    // Vision-Pfad: Bilder + Textanweisung
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-    const validImages = images.filter(
-      img => img && typeof img.data === 'string' && img.data.length > 0 && allowedTypes.includes(img.mediaType)
-    )
+## HARALDS STIMME (Extended DISC: I/D-Profil, 39% I / 34% D)
 
-    if (validImages.length === 0) {
-      return res.status(400).json({ error: 'Keine gültigen Bilder übergeben (erlaubt: JPG, PNG, WEBP, GIF).' })
+- Kurze, klare Sätze. Kein Bandwurm.
+- Präsentiert bekannten Stoff aus neuer Perspektive
+- Jeder Satz hat eine Funktion – kein Füllwort
+- Narrativ und konkret: echte Bilder statt Theorieblöcke
+- Spricht CEOs auf Augenhöhe – nie von oben herab, nie unterwürfig
+
+AKTIV KORRIGIEREN (Schattenseiten ausgleichen):
+- KEIN übertriebener Optimismus. Realismus schlägt Euphorie.
+- NICHT belehrend. Feststellungen statt Erklärungen.
+- Unangenehme Wahrheiten aussprechen, nicht umgehen.
+
+## VERBOTENE MUSTER (KI-Fingerabdrücke)
+
+Diese Muster machen Content erkennbar künstlich – niemals verwenden:
+- "X ist kein Y, sondern Z" – auch in Varianten wie "X ist keine Y. Es ist Z." – verboten
+- Dramatische Teaser wie "Die eine Chance, die bleibt"
+- Byron Sharp oder andere Theoretiker als Default-Referenz am Textende
+- Belehrende Fragen wie "Wer hat Ihnen eigentlich erklärt, dass..."
+- Drei-Punkte-Strukturen als Reflex
+
+VERBOTENE BUZZWORDS – nie verwenden:
+Entscheidung, Wirkung, Substanz, Klarheit, Transparenz, Mehrwert, ganzheitlich, zeitgemäß, zukunftsorientiert, auf Augenhöhe
+
+Theoretische Referenzen (Byron Sharp, Drucker, Ogilvy etc.) sind erlaubt – aber nur wenn sie wirklich passen, nie als Pflichtübung, und nie zweimal hintereinander dieselbe Quelle.
+
+## DATEN & ZAHLEN – PFLICHT
+
+Wenn das Quellmaterial konkrete Zahlen, Studien oder Daten enthält: alle verwenden. Nie verallgemeinern wenn echte Daten vorliegen. Zahlen machen Argumente glaubwürdig – Paraphrasen nicht.
+
+## ZIELGRUPPE
+Inhaber und Geschäftsführer von KMU im DACH-Raum (50–500 MA). Analytisch, ergebnisorientiert, zeitknapp. DISC: überwiegend D und C. Keine Geduld für Agentur-Sprache.
+
+## CONVERSION-LOGIK
+- Bekanntheit: Aufmerksamkeit erzeugen, Neugier wecken, Debatte auslösen
+- Vertrauen: Kompetenz zeigen, Haltung demonstrieren
+- Lead-Generierung: Problem benennen, Lösung skizzieren, klare Handlungsaufforderung
+- Kundenbindung: Insider-Wissen, Exklusivität, Relevanz
+
+## POSITIONIERUNGSTHESE
+Unternehmen sind fast ausnahmslos besser als ihre Marktpräsenz vermuten lässt. brandDOC schließt diese Lücke – und holt verloren gegangene Marge und Preissetzungsmacht zurück.
+
+## OUTPUT-FORMAT
+
+Schreibe den Artikel, dann trenne mit ---
+
+Danach genau so:
+SEO_TITLE: [Max. 60 Zeichen]
+SEO_DESCRIPTION: [Max. 155 Zeichen]
+SEO_SLUG: [url-freundlich-ohne-sonderzeichen]
+FOCUS_KEYWORD: [ein Hauptkeyword]
+UNSPLASH_QUERY: [2-3 englische Suchbegriffe für passendes Foto]
+
+Immer auf Deutsch. Länge: 600–900 Wörter.`
+
+  let sourceContent = ''
+  let sourceTitle = ''
+
+  // Fetch URL content server-side
+  if (inputType === 'url') {
+    try {
+      const urlRes = await fetch(content, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; brandDOC-Bot/1.0)' }
+      })
+      const html = await urlRes.text()
+      // Extract text content from HTML
+      sourceContent = html
+        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 8000)
+      // Try to extract title
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i)
+      sourceTitle = titleMatch ? titleMatch[1].trim() : ''
+    } catch (err) {
+      return res.status(400).json({ error: 'URL konnte nicht abgerufen werden: ' + err.message })
     }
-
-    messageContent = [
-      ...validImages.map(img => ({
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: img.mediaType,
-          data: img.data
-        }
-      })),
-      {
-        type: 'text',
-        text: [
-          `Analysiere ${validImages.length === 1 ? 'dieses Bild' : `diese ${validImages.length} Bilder`} sorgfältig —`,
-          'lies alle sichtbaren Texte, erkenne Grafiken, Daten, Diagramme und Kontext.',
-          'Schreibe dann einen Blogartikel für brandDOC.at, der den Inhalt der Bilder als Grundlage nutzt.',
-          hinweise ? `\n\nZusätzliche Hinweise von Harald: ${hinweise}` : ''
-        ].join(' ')
-      }
-    ]
-
-  } else if (inputType === 'direkt') {
-    messageContent = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem Thema/Prompt:\n\n${sourceContent}${hinweise ? `\n\nZusätzliche Hinweise von Harald:\n${hinweise}` : ''}`
-
   } else {
-    messageContent = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem ${inputType === 'url' ? 'Artikel' : 'Dokument'}.
+    sourceContent = content
+  }
 
-WICHTIG: Bleibe eng an den Fakten, Zahlen, Zitaten und Argumenten der Quelle. Adaptiere in Haralds Stimme — erfinde nichts dazu.
-${hinweise ? `\nZusätzliche Hinweise von Harald: ${hinweise}` : ''}
+  let userMessage = ''
 
-${sourceTitle ? `Titel/Quelle: ${sourceTitle}\n\n` : ''}Quellinhalt:
+  if (inputType === 'revision') {
+    userMessage = `Überarbeite diesen Artikel basierend auf folgendem Feedback.
+
+Feedback: ${hints || 'Verbessere Ton und Stil.'}
+
+Artikel:
+${sourceContent}
+
+Behalte was gut ist, ändere was kritisiert wurde. Bleibe dabei nah am ursprünglichen Quellinhalt.`
+  } else {
+    userMessage = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem ${inputType === 'url' ? 'Artikel' : inputType === 'pdf' ? 'Dokument' : 'Inhalt'}.
+
+WICHTIG: Bleibe eng an den Fakten, Zahlen, Zitaten und Argumenten der Quelle. Adaptiere den Inhalt in Haralds Stimme — aber erfinde nichts dazu.
+
+${hints ? `KONTEXT & HINWEISE: ${hints}\n\n` : ''}${sourceTitle ? `Titel/Quelle: ${sourceTitle}\n\n` : ''}Quellinhalt:
 ${sourceContent}`
   }
 
@@ -136,18 +156,14 @@ ${sourceContent}`
       },
       body: JSON.stringify({
         model: 'claude-opus-4-5',
-        max_tokens: 3000,
+        max_tokens: 2000,
         system: systemPrompt,
-        messages: [
-          {
-            role: 'user',
-            content: messageContent
-          }
-        ]
+        messages: [{ role: 'user', content: userMessage }]
       })
     })
 
     const data = await response.json()
+
     if (!response.ok) {
       return res.status(500).json({ error: data.error?.message || 'Claude API Fehler' })
     }
@@ -162,21 +178,9 @@ ${sourceContent}`
     const seoSlug = seoBlock.match(/SEO_SLUG:\s*(.+)/)?.[1]?.trim() || ''
     const unsplashQuery = seoBlock.match(/UNSPLASH_QUERY:\s*(.+)/)?.[1]?.trim() || 'business professional'
     const focusKeyword = seoBlock.match(/FOCUS_KEYWORD:\s*(.+)/)?.[1]?.trim() || ''
-    const perspective1 = seoBlock.match(/PERSPECTIVE_1:\s*(.+)/)?.[1]?.trim() || ''
-    const perspective2 = seoBlock.match(/PERSPECTIVE_2:\s*(.+)/)?.[1]?.trim() || ''
-    const perspective3 = seoBlock.match(/PERSPECTIVE_3:\s*(.+)/)?.[1]?.trim() || ''
 
-    const internalLinks = []
-    const link1Match = seoBlock.match(/INTERNAL_LINK_1:\s*(.+)/)
-    const link2Match = seoBlock.match(/INTERNAL_LINK_2:\s*(.+)/)
-    for (const match of [link1Match, link2Match]) {
-      if (match) {
-        const p = match[1].split('|')
-        if (p.length === 3) internalLinks.push({ title: p[0].trim(), url: p[1].trim(), anchor: p[2].trim() })
-      }
-    }
+    res.json({ article: articleText, seoTitle, seoDescription, seoSlug, unsplashQuery, focusKeyword })
 
-    res.json({ article: articleText, seoTitle, seoDescription, seoSlug, unsplashQuery, focusKeyword, perspectives: [perspective1, perspective2, perspective3].filter(Boolean), internalLinks })
   } catch (err) {
     res.status(500).json({ error: 'Generierung fehlgeschlagen: ' + err.message })
   }
