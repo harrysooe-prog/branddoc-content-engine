@@ -1,8 +1,14 @@
+export const config = {
+  api: { bodyParser: { sizeLimit: '20mb' } }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
 
-  const { sourceContent, sourceTitle, feedback, previousArticle, inputType, hinweise } = req.body
-  if (!sourceContent && !feedback) return res.status(400).json({ error: 'Kein Inhalt übergeben' })
+  const { sourceContent, sourceTitle, feedback, previousArticle, inputType, hinweise, images } = req.body
+  const hasImages = Array.isArray(images) && images.length > 0
+  if (!sourceContent && !feedback && !hasImages) return res.status(400).json({ error: 'Kein Inhalt übergeben' })
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ error: 'ANTHROPIC_API_KEY fehlt in den Vercel-Umgebungsvariablen.' })
 
   // Fetch existing articles for internal link suggestions
   let articleList = ''
@@ -346,16 +352,65 @@ INTERNAL_LINK_2: TITLE|URL|ANKERTEXT
 Bestehende Artikel auf branddoc.at:
 ${articleList}`
 
-  let userMessage = ''
+  // messageContent ist entweder ein String oder ein Array aus Content-Blocks (Vision).
+  let messageContent = ''
+
   if (feedback && previousArticle) {
-    userMessage = `Hier ist der bisherige Blogartikel:\n\n${previousArticle}\n\n---\n\nHaralds Feedback:\n${feedback}\n\nBitte überarbeite den Artikel entsprechend. Behalte was gut ist, ändere was Harald kritisiert hat.`
+    messageContent = `Hier ist der bisherige Blogartikel:\n\n${previousArticle}\n\n---\n\nHaralds Feedback:\n${feedback}\n\nBitte überarbeite den Artikel entsprechend. Behalte was gut ist, ändere was Harald kritisiert hat.`
+
+  } else if (inputType === 'images' || hasImages) {
+    // ── Vision-Pfad: Fotos, Screenshots, abfotografierte Texte ──────────────
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+    const validImages = (images || []).filter(
+      img => img && typeof img.data === 'string' && img.data.length > 0 && allowedTypes.includes(img.mediaType)
+    )
+
+    if (validImages.length === 0) {
+      return res.status(400).json({
+        error: 'Die Bilder sind nicht angekommen. Bitte erneut hochladen (erlaubt: JPG, PNG, WEBP, GIF).'
+      })
+    }
+
+    const mehrzahl = validImages.length === 1 ? 'diesem Bild' : `diesen ${validImages.length} Bildern`
+
+    // Bilder zuerst, Anweisung zuletzt – so liest das Modell die Bilder als Quelle.
+    messageContent = [
+      ...validImages.map((img, i) => ([
+        { type: 'text', text: `Bild ${i + 1} von ${validImages.length}:` },
+        { type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } }
+      ])).flat(),
+      {
+        type: 'text',
+        text: `Auf ${mehrzahl} steht Text. Arbeite in zwei Schritten.
+
+SCHRITT 1 – LESEN: Lies jedes Bild vollständig und wörtlich. Erfasse jede Überschrift, jeden Absatz, jede Zahl, jede Prozentangabe, jede Jahreszahl, jeden Namen, jede Quellenangabe und jede Bildunterschrift. Auch das Kleingedruckte. Bei Diagrammen und Tabellen: Achsenbeschriftungen, Werte und Legende. Wenn mehrere Bilder zusammen einen fortlaufenden Text ergeben, setz sie in der richtigen Reihenfolge zusammen. Gib diesen Schritt nicht aus.
+
+SCHRITT 2 – SCHREIBEN: Der so gelesene Text ist dein Quellmaterial. Behandle ihn exakt so, wie du eine Textquelle behandeln würdest: Bleib eng an den Fakten, Zahlen, Zitaten und Argumenten. Übernimm alle konkreten Zahlen aus den Bildern vollständig. Erfinde nichts dazu und ergänze nichts aus eigenem Wissen.
+
+Wenn auf den Bildern ein Autor, eine Publikation oder ein Titel erkennbar ist, nenne diese Quelle im Fließtext. Ist keine Quelle erkennbar, schreibe ohne Quellenangabe und erfinde keine.
+
+Falls auf einem Bild kein lesbarer Text zu erkennen ist, schreibe als einzige Ausgabe: FEHLER: Auf den Bildern ist kein lesbarer Text zu erkennen.${hinweise ? `\n\nZusätzliche Hinweise von Harald: ${hinweise}` : ''}`
+      }
+    ]
+    // ── Ende Vision-Pfad ────────────────────────────────────────────────────
+
   } else if (inputType === 'direkt') {
-    userMessage = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem Thema/Prompt:\n\n${sourceContent}${hinweise ? `\n\nZusätzliche Hinweise von Harald:\n${hinweise}` : ''}`
+    messageContent = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem Thema/Prompt:\n\n${sourceContent}
+
+Zur Quellenfrage: Prüfe zuerst, was da steht. Sind das Haralds eigene Gedanken, Stichworte oder ein Thema, schreibst du ohne Quellenangabe und erfindest weder Studien noch Zahlen. Ist es erkennbar ein fremder Text (ein kopierter LinkedIn-Beitrag, ein Auszug aus einem Artikel, eine Studie, ein fremdes Zitat), dann behandelst du ihn als Quelle: eng an den Fakten, Zahlen und Argumenten bleiben, nichts dazuerfinden, und Autor beziehungsweise Publikation im Fließtext nennen, sofern sie im Text vorkommen. Steht keine Quelle drin, nenne keine und erfinde keine.${hinweise ? `\n\nZusätzliche Hinweise von Harald:\n${hinweise}` : ''}`
+
   } else {
-    userMessage = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem ${inputType === 'url' ? 'Artikel' : inputType === 'pdf' ? 'Dokument' : 'Inhalt'}.
+    const quellenBezeichnung =
+      inputType === 'url' ? 'Artikel'
+      : inputType === 'pdf' ? 'Dokument'
+      : inputType === 'quelltext' ? 'fremden Text'
+      : 'Inhalt'
+
+    messageContent = `Schreibe einen Blogartikel für brandDOC.at basierend auf diesem ${quellenBezeichnung}.
 
 WICHTIG: Bleibe eng an den Fakten, Zahlen, Zitaten und Argumenten der Quelle. Adaptiere in Haralds Stimme — erfinde nichts dazu.
-${hinweise ? `\nZusätzliche Hinweise von Harald: ${hinweise}` : ''}
+
+Nenne die Quelle im Fließtext${sourceTitle ? ' (Titel und, falls es ein Link ist, die Adresse)' : ''}. Keinen Quellenapparat am Ende.${hinweise ? `\n\nZusätzliche Hinweise von Harald: ${hinweise}` : ''}
 
 ${sourceTitle ? `Titel/Quelle: ${sourceTitle}\n\n` : ''}Quellinhalt:
 ${sourceContent}`
@@ -373,19 +428,43 @@ ${sourceContent}`
         model: 'claude-opus-4-5',
         max_tokens: 4000,
         system: systemPrompt,
-        messages: [{ role: 'user', content: userMessage }]
+        messages: [{ role: 'user', content: messageContent }]
       })
     })
 
     const data = await response.json()
     if (!response.ok) {
-      return res.status(500).json({ error: data.error?.message || 'Claude API Fehler' })
+      const apiMsg = data.error?.message || 'Claude API Fehler'
+      if (response.status === 413 || /too large|request_too_large/i.test(apiMsg)) {
+        return res.status(413).json({ error: 'Die Bilder sind zusammen zu groß. Bitte weniger Bilder auf einmal hochladen.' })
+      }
+      return res.status(500).json({ error: apiMsg })
     }
 
-    const fullText = data.content[0].text
-    const parts = fullText.split('---')
-    const articleText = parts[0].trim()
-    const seoBlock = parts[1] || ''
+    const fullText = (data.content || [])
+      .filter(b => b && b.type === 'text' && typeof b.text === 'string')
+      .map(b => b.text)
+      .join('\n')
+      .trim()
+
+    if (!fullText) {
+      return res.status(500).json({ error: 'Claude hat keinen Text zurückgegeben. Bitte erneut versuchen.' })
+    }
+    if (fullText.startsWith('FEHLER:')) {
+      return res.status(400).json({ error: fullText.replace(/^FEHLER:\s*/, '') })
+    }
+    // SEO-Block sauber abtrennen: am SEO_TITLE-Marker, nicht am ersten '---'.
+    // Ein '---' im Artikeltext hat den Block frueher zerrissen.
+    const seoStart = fullText.search(/(^|\n)\s*(-{3,}\s*\n)?\s*SEO_TITLE:/)
+    let articleText, seoBlock
+    if (seoStart !== -1) {
+      articleText = fullText.slice(0, seoStart).replace(/\n\s*-{3,}\s*$/, '').trim()
+      seoBlock = fullText.slice(seoStart)
+    } else {
+      const parts = fullText.split('---')
+      articleText = parts[0].trim()
+      seoBlock = parts.slice(1).join('---')
+    }
 
     const seoTitle = seoBlock.match(/SEO_TITLE:\s*(.+)/)?.[1]?.trim() || ''
     const seoDescription = seoBlock.match(/SEO_DESCRIPTION:\s*(.+)/)?.[1]?.trim() || ''
