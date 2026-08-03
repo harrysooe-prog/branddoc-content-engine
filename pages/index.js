@@ -3,8 +3,18 @@ import Head from 'next/head'
 
 const STEPS = ['Input', 'Artikel', 'Stimme', 'Bild', 'Publish']
 const MAX_IMAGES = 10
-const MAX_PX = 800
-const JPEG_QUALITY = 0.60
+// Aufloesung fuer die Texterkennung. 800 px war zu wenig, um abfotografierte
+// oder gescreenshottete Texte sicher zu lesen. Die Stufen werden von oben nach
+// unten durchprobiert, bis das Gesamtpaket unter TOTAL_BUDGET_BYTES liegt —
+// so bleibt der iOS-Safari-Fehler bei grossen fetch-Bodies aus.
+const COMPRESSION_STEPS = [
+  { px: 1800, q: 0.75 },
+  { px: 1500, q: 0.70 },
+  { px: 1200, q: 0.65 },
+  { px: 1000, q: 0.60 },
+  { px: 800,  q: 0.55 }
+]
+const TOTAL_BUDGET_BYTES = 4_500_000
 
 // Rohe Browser-Fehlermeldungen in lesbares Deutsch uebersetzen.
 // WICHTIG: Kein URL-spezifischer Text fuer generische Fehler —
@@ -149,39 +159,66 @@ export default function Home() {
     return /^https?:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed
   }
 
-  // Bild komprimieren: max MAX_PX, JPEG JPEG_QUALITY.
-  // try-catch um img.src: iOS Safari kann dort synchron werfen.
-  const compressImage = (file) => new Promise((resolve, reject) => {
+  // Bild einmal in ein Bitmap laden (try-catch: iOS Safari kann bei img.src synchron werfen).
+  const loadImage = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('Bild konnte nicht gelesen werden'))
     reader.onload = (e) => {
       try {
         const img = new Image()
         img.onerror = () => reject(new Error('Bild konnte nicht geladen werden'))
-        img.onload = () => {
-          try {
-            let { width, height } = img
-            if (width > MAX_PX || height > MAX_PX) {
-              if (width >= height) { height = Math.round(height * MAX_PX / width); width = MAX_PX }
-              else { width = Math.round(width * MAX_PX / height); height = MAX_PX }
-            }
-            const canvas = document.createElement('canvas')
-            canvas.width = width
-            canvas.height = height
-            canvas.getContext('2d').drawImage(img, 0, 0, width, height)
-            const data = canvas.toDataURL('image/jpeg', JPEG_QUALITY).split(',')[1]
-            resolve({ data, mediaType: 'image/jpeg' })
-          } catch (canvasErr) {
-            reject(new Error('Bild konnte nicht komprimiert werden'))
-          }
-        }
-        img.src = e.target.result  // Safari kann hier synchron werfen
+        img.onload = () => resolve(img)
+        img.src = e.target.result
       } catch (srcErr) {
         reject(new Error('Bild konnte nicht verarbeitet werden'))
       }
     }
     reader.readAsDataURL(file)
   })
+
+  const renderToBase64 = (img, maxPx, quality) => {
+    let { width, height } = img
+    if (width > maxPx || height > maxPx) {
+      if (width >= height) { height = Math.round(height * maxPx / width); width = maxPx }
+      else { width = Math.round(width * maxPx / height); height = maxPx }
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    // Weisser Grund: transparente PNG-Screenshots werden sonst als JPEG schwarz.
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(img, 0, 0, width, height)
+    return canvas.toDataURL('image/jpeg', quality).split(',')[1]
+  }
+
+  // Alle Bilder gemeinsam komprimieren: so hoch aufgeloest wie moeglich,
+  // aber so weit runter, dass das Gesamtpaket unter dem Budget bleibt.
+  const compressAll = async (files) => {
+    let imgs
+    try {
+      imgs = await Promise.all(files.map(loadImage))
+    } catch (err) {
+      throw new Error(err.message || 'Bild konnte nicht gelesen werden')
+    }
+
+    let result = null
+    for (const step of COMPRESSION_STEPS) {
+      try {
+        const rendered = imgs.map(img => renderToBase64(img, step.px, step.q))
+        const total = rendered.reduce((sum, d) => sum + d.length, 0)
+        result = rendered.map(data => ({ data, mediaType: 'image/jpeg' }))
+        if (total <= TOTAL_BUDGET_BYTES) return result
+      } catch (canvasErr) {
+        throw new Error('Bild konnte nicht komprimiert werden')
+      }
+    }
+    // Auch die kleinste Stufe ist zu gross — trotzdem senden, Server meldet sauber zurueck.
+    return result
+  }
 
   const handleImageSelect = (files) => {
     const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
@@ -238,7 +275,7 @@ export default function Home() {
       } else if (inputType === 'images') {
         if (imageFiles.length === 0) throw new Error('Bitte mindestens ein Foto oder Screenshot hochladen')
         setLoadingMsg(imageFiles.length + ' Bild(er) werden komprimiert...')
-        const compressed = await Promise.all(imageFiles.map(compressImage))
+        const compressed = await compressAll(imageFiles)
         content = '[' + imageFiles.length + ' Bild(er) hochgeladen]'
         title = 'Foto-/Screenshot-Analyse'
         setSourceContent(content)
