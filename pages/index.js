@@ -409,12 +409,13 @@ export default function Home() {
       const r = await fetch('/api/publish-wix', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: seoTitle, article, seoTitle, seoDescription, seoSlug, focusKeyword, imageUrl: selectedImage?.url || null, imageAlt: selectedImage?.alt || null, saveAsDraft: publishMode === 'draft' })
+        body: JSON.stringify({ title: seoTitle, article, seoTitle, seoDescription, seoSlug, focusKeyword, imageUrl: selectedImage?.url || null, imageAlt: selectedImage?.alt || null, image: selectedImage || null, saveAsDraft: publishMode === 'draft' })
       })
       const rawText = await r.text()
       let d = {}
       try { d = JSON.parse(rawText) } catch (_) { throw new Error('Wix API: Ungueltige Antwort - ' + rawText.slice(0, 200)) }
       if (!r.ok) throw new Error(sanitizeError({ message: d.error + (d.detail ? ': ' + d.detail : '') }))
+      if (d.hinweis) alert('Hinweis: ' + d.hinweis + '. Bitte das Titelbild in Wix von Hand ergänzen.')
       setPublished(true)
       setPublishedUrl(d.postUrl || '')
       setCurrentStep(4)

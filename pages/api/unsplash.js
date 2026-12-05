@@ -18,6 +18,7 @@ export default async function handler(req, res) {
     const images = (data.results || []).slice(0, count).map(img => ({
       id: img.id,
       url: img.urls.regular,
+      raw: img.urls.raw,
       thumb: img.urls.thumb,
       downloadUrl: img.links.download_location,
       author: img.user.name,
