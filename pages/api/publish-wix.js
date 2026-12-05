@@ -1,7 +1,45 @@
+// --- Titelbild: Unsplash-Bild in die Wix-Medien laden und als Beitragsbild setzen ---
+const wixHeaders = () => ({
+  'Content-Type': 'application/json',
+  'Authorization': process.env.WIX_API_KEY,
+  'wix-site-id': process.env.WIX_SITE_ID
+})
+const warten = ms => new Promise(r => setTimeout(r, ms))
+
+function bildAdresse(image, imageUrl) {
+  if (image?.raw) return image.raw + (image.raw.includes('?') ? '&' : '?') + 'w=1600&q=80&fm=jpg&fit=max'
+  return image?.url || imageUrl || null
+}
+
+async function titelbildHochladen(adresse, slug) {
+  const imp = await fetch('https://www.wixapis.com/site-media/v1/files/import', {
+    method: 'POST',
+    headers: wixHeaders(),
+    body: JSON.stringify({ url: adresse, mimeType: 'image/jpeg', mediaType: 'IMAGE', displayName: (slug || 'titelbild') + '.jpg' })
+  })
+  const impText = await imp.text()
+  if (!imp.ok) throw new Error('Bild-Import: ' + (impText || imp.status))
+  let datei = JSON.parse(impText).file
+  for (let i = 0; i < 15 && datei?.operationStatus === 'PENDING'; i++) {
+    await warten(1500)
+    const g = await fetch('https://www.wixapis.com/site-media/v1/files/' + encodeURIComponent(datei.id), { headers: wixHeaders() })
+    if (g.ok) datei = (await g.json()).file
+  }
+  if (datei?.operationStatus === 'FAILED') throw new Error('Wix konnte das Bild nicht verarbeiten')
+  const img = datei?.media?.image?.image || {}
+  return { id: img.id || datei.id, url: img.url || datei.url, width: img.width, height: img.height }
+}
+
+// Unsplash verlangt, dass die Nutzung eines Bildes gemeldet wird
+async function unsplashMelden(image) {
+  if (!image?.downloadUrl || !process.env.UNSPLASH_ACCESS_KEY) return
+  try { await fetch(image.downloadUrl, { headers: { Authorization: 'Client-ID ' + process.env.UNSPLASH_ACCESS_KEY } }) } catch (_) {}
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end()
 
-  const { title, article, seoTitle, seoDescription, seoSlug, focusKeyword, saveAsDraft } = req.body
+  const { title, article, seoTitle, seoDescription, seoSlug, focusKeyword, saveAsDraft, imageUrl, imageAlt, image } = req.body
 
   const emptyParagraph = { type: 'PARAGRAPH', nodes: [{ type: 'TEXT', textData: { text: '' } }] }
 
@@ -45,6 +83,11 @@ export default async function handler(req, res) {
       contentNodes.push({ type: 'PARAGRAPH', nodes: [{ type: 'TEXT', textData: { text: trimmed } }] })
       contentNodes.push(emptyParagraph)
     }
+  }
+
+  // Bildnachweis (Unsplash-Regel)
+  if (image?.author) {
+    contentNodes.push(emptyParagraph, { type: 'PARAGRAPH', nodes: [{ type: 'TEXT', textData: { text: 'Titelbild: Foto von ' + image.author + ' auf Unsplash', decorations: [{ type: 'ITALIC' }] } }] })
   }
 
   // Fixed author bio
@@ -139,19 +182,39 @@ export default async function handler(req, res) {
   }
 
   try {
-    const draftResponse = await fetch('https://www.wixapis.com/blog/v3/draft-posts', {
+    // Titelbild übertragen – klappt das nicht, wird der Artikel trotzdem angelegt
+    let hinweis = null
+    const adresse = bildAdresse(image, imageUrl)
+    if (adresse) {
+      try {
+        const tb = await titelbildHochladen(adresse, seoSlug)
+        const alt = image?.alt || imageAlt || title || ''
+        draftPayload.draftPost.media = { wixMedia: { image: { id: tb.id, url: tb.url, width: tb.width, height: tb.height } }, displayed: true, custom: true, altText: alt }
+        draftPayload.draftPost.heroImage = { id: tb.id, url: tb.url, altText: alt }
+      } catch (e) {
+        hinweis = 'Titelbild konnte nicht übertragen werden (' + e.message + ')'
+      }
+    }
+
+    const entwurfAnlegen = () => fetch('https://www.wixapis.com/blog/v3/draft-posts', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': process.env.WIX_API_KEY,
-        'wix-site-id': process.env.WIX_SITE_ID
-      },
+      headers: wixHeaders(),
       body: JSON.stringify(draftPayload)
     })
+
+    let draftResponse = await entwurfAnlegen()
+    if (!draftResponse.ok && draftPayload.draftPost.media) {
+      // Falls Wix die Bildangaben ablehnt: ohne Bild erneut versuchen
+      hinweis = 'Wix hat das Titelbild abgelehnt (' + (await draftResponse.text()).slice(0, 200) + ')'
+      delete draftPayload.draftPost.media
+      delete draftPayload.draftPost.heroImage
+      draftResponse = await entwurfAnlegen()
+    }
 
     const draftText = await draftResponse.text()
     let draftData = {}
     try { draftData = JSON.parse(draftText) } catch (_) {}
+    await unsplashMelden(image)
 
     if (!draftResponse.ok) {
       return res.status(500).json({ error: 'Entwurf fehlgeschlagen', detail: draftText || `HTTP ${draftResponse.status}` })
@@ -160,7 +223,7 @@ export default async function handler(req, res) {
     const draftId = draftData.draftPost?.id
 
     if (saveAsDraft) {
-      return res.json({ success: true, postId: draftId, postUrl: null })
+      return res.json({ success: true, postId: draftId, postUrl: null, hinweis })
     }
 
     const publishResponse = await fetch(`https://www.wixapis.com/blog/v3/draft-posts/${draftId}/publish`, {
@@ -180,7 +243,7 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Veröffentlichen fehlgeschlagen', detail: publishText || `HTTP ${publishResponse.status}` })
     }
 
-    res.json({ success: true, postId: publishData.post?.id, postUrl: publishData.post?.url })
+    res.json({ success: true, postId: publishData.post?.id, postUrl: publishData.post?.url, hinweis })
 
   } catch (err) {
     res.status(500).json({ error: 'Publishing fehlgeschlagen: ' + err.message })
