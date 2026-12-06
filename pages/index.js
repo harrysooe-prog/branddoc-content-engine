@@ -85,6 +85,9 @@ export default function Home() {
   const [images, setImages] = useState([])
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagesLoading, setImagesLoading] = useState(false)
+  const [bildSuche, setBildSuche] = useState({ begriff: '', deutsch: false, seite: 1, mehr: false })
+  const [eigenerBegriff, setEigenerBegriff] = useState('')
+  const [mehrLaden, setMehrLaden] = useState(false)
 
   const [published, setPublished] = useState(false)
   const [publishedUrl, setPublishedUrl] = useState('')
@@ -380,18 +383,54 @@ export default function Home() {
     }
   }
 
+  // Bilder holen: zuerst mit dem Vorschlag der Engine, danach mit eigenem Begriff (deutsch)
+  const bilderHolen = async (begriff, deutsch, seite) => {
+    const r = await fetch('/api/unsplash', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: begriff, count: 12, page: seite, deutsch })
+    })
+    const d = await r.json()
+    if (!r.ok) throw new Error(d.error)
+    setBildSuche({ begriff, deutsch, seite, mehr: d.mehr })
+    return d.images
+  }
+
+  const handleEigeneSuche = async e => {
+    if (e) e.preventDefault()
+    const begriff = eigenerBegriff.trim()
+    if (!begriff) return
+    setImagesLoading(true)
+    setError('')
+    try {
+      const neu = await bilderHolen(begriff, true, 1)
+      setImages(neu)
+      if (neu.length === 0) setError('Zu diesem Begriff wurden keine Bilder gefunden. Bitte einen anderen versuchen.')
+    } catch (err) {
+      setError(sanitizeError(err))
+    } finally {
+      setImagesLoading(false)
+    }
+  }
+
+  const handleWeitereBilder = async () => {
+    setMehrLaden(true)
+    setError('')
+    try {
+      const neu = await bilderHolen(bildSuche.begriff, bildSuche.deutsch, bildSuche.seite + 1)
+      setImages(alt => [...alt, ...neu.filter(n => !alt.some(a => a.id === n.id))])
+    } catch (err) {
+      setError(sanitizeError(err))
+    } finally {
+      setMehrLaden(false)
+    }
+  }
+
   const handleLoadImages = async () => {
     setImagesLoading(true)
     setError('')
     try {
-      const r = await fetch('/api/unsplash', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: unsplashQuery, count: 9 })
-      })
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.error)
-      setImages(d.images)
+      setImages(await bilderHolen(unsplashQuery, false, 1))
       setCurrentStep(3)
     } catch (err) {
       setError(sanitizeError(err))
@@ -428,7 +467,7 @@ export default function Home() {
   }
 
   const handleReset = () => {
-    setCurrentStep(0); setArticle(''); setFeedbackText(''); setImages([]); setSelectedImage(null)
+    setCurrentStep(0); setArticle(''); setFeedbackText(''); setImages([]); setSelectedImage(null); setEigenerBegriff('')
     setPublished(false); setPublishedUrl(''); setIteration(0); setError('')
     setUrlInput(''); setTextInput(''); setPdfFile(null); setFocusKeyword('')
     setPerspectives(['', '', '']); setSelectedPerspective(null); setEditedPerspective('')
@@ -746,6 +785,10 @@ export default function Home() {
         {currentStep === 3 && !published && (
           <div className="card">
             <div className="card-title"><span className="icon">&#128444;</span> Titelbild waehlen</div>
+            <form className="bildsuche" onSubmit={handleEigeneSuche}>
+              <input type="text" value={eigenerBegriff} onChange={e => setEigenerBegriff(e.target.value)} placeholder="Eigener Suchbegriff, z. B. Werkstatt Holz, Team, Natur" />
+              <button type="submit" className="btn btn-secondary" disabled={!eigenerBegriff.trim() || imagesLoading}>Suchen</button>
+            </form>
             {imagesLoading && <div className="status loading"><div className="spinner" /> Bilder werden gesucht...</div>}
             {!imagesLoading && images.length > 0 && (
               <>
@@ -761,6 +804,13 @@ export default function Home() {
                 {selectedImage && (
                   <div className="image-credit">
                     Foto: <a href={selectedImage.authorUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--blue-light)' }}>{selectedImage.author}</a> via Unsplash
+                  </div>
+                )}
+                {bildSuche.mehr && (
+                  <div className="weitere-bilder">
+                    <button type="button" className="btn btn-secondary" onClick={handleWeitereBilder} disabled={mehrLaden}>
+                      {mehrLaden ? 'Wird geladen...' : 'Weitere Bilder anzeigen'}
+                    </button>
                   </div>
                 )}
               </>

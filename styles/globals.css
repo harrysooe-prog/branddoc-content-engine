@@ -381,6 +381,11 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); }
 }
 
 /* Image picker */
+.bildsuche { display: flex; gap: 8px; margin-top: 0.5rem; }
+.bildsuche input[type="text"] { flex: 1; min-width: 0; }
+.bildsuche .btn { flex-shrink: 0; }
+.weitere-bilder { display: flex; justify-content: center; margin-top: 1rem; }
+
 .image-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
